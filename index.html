@@ -56,7 +56,6 @@
     color: #999;
   }
 
-  /* 탭/섹션 */
   .section { display: none; }
   .section.active { display: block; }
 
@@ -276,6 +275,37 @@
     padding: 4px 6px;
   }
 
+  /* 가계부 막대 그래프 */
+  .bar-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 4px 0;
+    font-size: 12px;
+  }
+  .bar-label {
+    min-width: 72px;
+    white-space: nowrap;
+  }
+  .bar-outer {
+    flex: 1;
+    background: #FCE6EF;
+    border-radius: 999px;
+    height: 10px;
+    overflow: hidden;
+  }
+  .bar-inner {
+    height: 100%;
+    background: #E7A8C7;
+    border-radius: 999px;
+  }
+  .bar-value {
+    min-width: 70px;
+    text-align: right;
+    font-size: 11px;
+    color: #666;
+  }
+
   /* 탭바 */
   footer {
     position: fixed;
@@ -367,12 +397,16 @@
   <!-- RECORD -->
   <div id="section-record" class="section col-full">
     <div class="card">
-      <div class="title">✨ 루틴 체크 (오늘)</div>
+      <div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;">
+        <span class="small-note">기록할 날짜</span>
+        <input type="date" id="recordDate" style="max-width:140px; font-size:12px;">
+      </div>
+      <div class="title">✨ 루틴 체크</div>
       <div class="small-note">
-        오늘 실제로 한 루틴만 체크해 주세요. 아래 달력에는 각각의 루틴 이모지가 찍혀요.
+        위에서 선택한 날짜 기준으로 루틴이 저장돼요. (기본은 오늘)
       </div>
       <div id="routineChecklist"></div>
-      <button class="btn primary" onclick="saveRoutineToday()">🌸 오늘 루틴 저장</button>
+      <button class="btn primary" onclick="saveRoutineToday()">🌸 이 날짜 기준으로 루틴 저장</button>
     </div>
 
     <div class="card secondary">
@@ -390,6 +424,9 @@
 
     <div id="record-expense-card" class="card secondary">
       <div class="title">💸 지출 기록</div>
+      <div class="small-note">
+        위의 "기록할 날짜" 기준으로 지출이 저장돼요.
+      </div>
       <label>분류</label>
       <select id="expenseCategory">
         <option value="쇼핑">쇼핑 🛍</option>
@@ -406,8 +443,19 @@
       <input type="number" id="expenseAmount" min="0">
       <label>메모 (선택)</label>
       <input type="text" id="expenseNote" placeholder="예: 점심, 카페, 책 구매 등">
-      <button class="btn primary" onclick="saveExpense()">🌸 저장하기</button>
+      <button class="btn primary" onclick="saveExpense()">🌸 이 날짜 기준으로 저장</button>
+
       <div id="expenseSummary" style="margin-top:8px; font-size:13px;"></div>
+
+      <div style="margin-top:10px;">
+        <div class="subtitle">📊 이번 달 카테고리별 소비</div>
+        <div id="expenseChart"></div>
+      </div>
+
+      <div style="margin-top:10px;">
+        <div class="subtitle">📋 전체 지출 내역</div>
+        <div class="list" id="expenseList"></div>
+      </div>
     </div>
   </div>
 
@@ -415,6 +463,7 @@
   <div id="section-instant" class="section col-full">
     <div class="card">
       <div class="title">⚡ 인스턴트 중간 저장함</div>
+      <div class="small-note">여기서도 위의 "기록할 날짜"를 기준으로 날짜가 저장돼요.</div>
       <label>제목 (선택)</label>
       <input type="text" id="instantTitle" placeholder="안 적어도 괜찮아요.">
       <label>내용 / URL</label>
@@ -596,7 +645,8 @@
 </footer>
 
 <script>
-  const STORAGE_KEY = 'sashaApp_v2';
+  const STORAGE_KEY = 'sashaApp';
+  const LEGACY_KEYS = ['sashaApp_v2','sashaApp_v1'];
 
   const defaultRoutineConfig = [
     {id:'journal',      name:'일기쓰기',           emoji:'📓', group:'기록&학습'},
@@ -627,9 +677,9 @@
 
   const state = {
     budget: 500000,
-    expenses: [],           // {dateStr, amount, note, category}
-    routineConfig: [],      // [{id,name,emoji,group}]
-    routineRecords: [],     // {dateStr, doneIds:[]}
+    expenses: [],
+    routineConfig: [],
+    routineRecords: [],
     reviews: [],
     blogPosts: [],
     instaPosts: [],
@@ -664,12 +714,24 @@
     return new Date(y, m+1, 0).getDate();
   }
 
+  function getSelectedDateStr() {
+    const input = document.getElementById('recordDate');
+    if (input && input.value) return input.value;
+    return todayStr;
+  }
+
   function saveState() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   }
 
   function loadState() {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    let raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      for (const key of LEGACY_KEYS) {
+        const legacy = localStorage.getItem(key);
+        if (legacy) { raw = legacy; break; }
+      }
+    }
     if (raw) {
       try {
         const obj = JSON.parse(raw);
@@ -702,13 +764,9 @@
     if (name === 'instant') {
       renderInstantList();
     }
-    if (name === 'more') {
-      // 기본적으로 서브 메뉴는 안 건드려도 됨
-    }
   }
 
   function openSub(which) {
-    // More 탭으로 전환
     openTab('more');
     const subs = ['settings','content','study','portfolio','newsletter'];
     subs.forEach(id => {
@@ -821,7 +879,7 @@
     renderExpenseSummary();
   }
 
-  /* 루틴 체크 & 설정 */
+  /* 루틴 체크 */
 
   function groupRoutineConfig() {
     const map = {};
@@ -839,8 +897,9 @@
     const grouped = groupRoutineConfig();
     const groupNames = Object.keys(grouped).sort();
 
-    const todayRecord = state.routineRecords.find(r => r.dateStr === todayStr);
-    const doneSet = new Set(todayRecord ? todayRecord.doneIds : []);
+    const dateStr = getSelectedDateStr();
+    const dateRecord = state.routineRecords.find(r => r.dateStr === dateStr);
+    const doneSet = new Set(dateRecord ? dateRecord.doneIds : []);
 
     groupNames.forEach(g => {
       const groupDiv = document.createElement('div');
@@ -869,19 +928,20 @@
   }
 
   function saveRoutineToday() {
+    const dateStr = getSelectedDateStr();
     const checks = document.querySelectorAll('.routine-checkbox');
     const doneIds = [];
     checks.forEach(c => {
       if (c.checked) doneIds.push(c.dataset.id);
     });
-    const existing = state.routineRecords.find(r => r.dateStr === todayStr);
+    const existing = state.routineRecords.find(r => r.dateStr === dateStr);
     if (existing) {
       existing.doneIds = doneIds;
     } else {
-      state.routineRecords.push({dateStr: todayStr, doneIds});
+      state.routineRecords.push({dateStr, doneIds});
     }
     saveState();
-    alert('오늘 루틴이 저장되었어요 ✨');
+    alert(`${dateStr} 루틴이 저장되었어요 ✨`);
     renderRoutineCalendar();
     renderMainCalendar();
     renderTodaySummary();
@@ -937,7 +997,7 @@
       const rec = state.routineRecords.find(r => r.dateStr === dStr);
       if (rec && rec.doneIds && rec.doneIds.length) {
         const icons = rec.doneIds.map(id => (configById[id]?.emoji || '✨'));
-        const limited = icons.slice(0,5); // 너무 길어지지 않도록 5개까지만
+        const limited = icons.slice(0,5);
         const iconLine = document.createElement('div');
         iconLine.className = 'cal-routine-icons';
         iconLine.textContent = limited.join(' ');
@@ -951,6 +1011,18 @@
 
   /* 지출 */
 
+  const CATEGORY_EMOJI = {
+    '쇼핑':'🛍',
+    '음식':'🍱',
+    '교통':'🚇',
+    '오락':'🎮',
+    '생활':'🧻',
+    '공부':'📘',
+    '의료':'💊',
+    '투자':'📈',
+    '여행':'✈️'
+  };
+
   function saveExpense() {
     const category = document.getElementById('expenseCategory').value;
     const amount = Number(document.getElementById('expenseAmount').value || 0);
@@ -959,44 +1031,94 @@
       alert('금액을 입력해 주세요!');
       return;
     }
-    state.expenses.push({dateStr: todayStr, amount, note, category});
+    const dateStr = getSelectedDateStr();
+    state.expenses.push({dateStr, amount, note, category});
     document.getElementById('expenseAmount').value = '';
     document.getElementById('expenseNote').value = '';
     document.getElementById('expenseCategory').value = '쇼핑';
     saveState();
-    alert('지출이 기록되었어요 💸');
+    alert(`${dateStr} 지출이 기록되었어요 💸`);
     renderExpenseSummary();
     renderMainCalendar();
   }
 
   function renderExpenseSummary() {
     const el = document.getElementById('expenseSummary');
+    const chartEl = document.getElementById('expenseChart');
+    const listEl = document.getElementById('expenseList');
     if (!el) return;
+
     const year = today.getFullYear();
     const month = today.getMonth();
     const monthPrefix = `${year}-${String(month+1).padStart(2,'0')}`;
     const daysInMonth = getDaysInMonth(year, month);
-    const spent = state.expenses
-      .filter(e => e.dateStr.slice(0,7) === monthPrefix)
-      .reduce((sum,e)=>sum+e.amount,0);
+
+    const monthExpenses = state.expenses.filter(e => e.dateStr.slice(0,7) === monthPrefix);
+    const spent = monthExpenses.reduce((sum,e)=>sum+e.amount,0);
     const remaining = state.budget - spent;
     const remainingDays = daysInMonth - today.getDate() + 1;
     const daily = remainingDays > 0 ? Math.floor(remaining / remainingDays) : 0;
+
     el.innerHTML =
       `이번 달 사용: ${spent.toLocaleString()}원 / 예산 ${state.budget.toLocaleString()}원<br>` +
-      `남은 금액: ${remaining.toLocaleString()}원 → 남은 기간 하루 약 ${daily.toLocaleString()}원`;
-  }
+      `남은 금액: ${remaining.toLocaleString()}원 · 남은 ${remainingDays}일 → 하루 약 ${daily.toLocaleString()}원`;
 
-  function saveBudget() {
-    const v = Number(document.getElementById('budgetInput').value || 0);
-    if (!v) {
-      alert('유효한 금액을 입력해 주세요!');
-      return;
+    if (chartEl) {
+      chartEl.innerHTML = '';
+      if (!monthExpenses.length) {
+        chartEl.innerHTML = '<span class="small-note">이번 달 기록된 지출이 아직 없어요 💸</span>';
+      } else {
+        const catMap = {};
+        monthExpenses.forEach(e => {
+          catMap[e.category] = (catMap[e.category] || 0) + e.amount;
+        });
+        const entries = Object.entries(catMap).sort((a,b)=>b[1]-a[1]);
+        const maxVal = entries[0][1] || 1;
+        entries.forEach(([cat, val]) => {
+          const row = document.createElement('div');
+          row.className = 'bar-row';
+          const label = document.createElement('div');
+          label.className = 'bar-label';
+          const emoji = CATEGORY_EMOJI[cat] || '💸';
+          label.textContent = `${emoji} ${cat}`;
+          const outer = document.createElement('div');
+          outer.className = 'bar-outer';
+          const inner = document.createElement('div');
+          inner.className = 'bar-inner';
+          const pct = Math.max(8, (val / maxVal) * 100);
+          inner.style.width = pct + '%';
+          outer.appendChild(inner);
+          const value = document.createElement('div');
+          value.className = 'bar-value';
+          value.textContent = val.toLocaleString() + '원';
+          row.appendChild(label);
+          row.appendChild(outer);
+          row.appendChild(value);
+          chartEl.appendChild(row);
+        });
+      }
     }
-    state.budget = v;
-    saveState();
-    alert('예산이 저장되었어요 💸');
-    renderExpenseSummary();
+
+    if (listEl) {
+      listEl.innerHTML = '';
+      if (!state.expenses.length) {
+        listEl.innerHTML = '<span class="small-note">아직 기록된 지출이 없어요.</span>';
+      } else {
+        const sorted = state.expenses.slice().sort((a,b)=>{
+          if (a.dateStr === b.dateStr) return 0;
+          return a.dateStr < b.dateStr ? 1 : -1;
+        });
+        sorted.forEach(e => {
+          const div = document.createElement('div');
+          div.className = 'list-item';
+          const emoji = CATEGORY_EMOJI[e.category] || '💸';
+          div.innerHTML =
+            `<strong>${e.dateStr}</strong> · ${emoji} ${e.category} · ${e.amount.toLocaleString()}원` +
+            (e.note ? ` · ${e.note}` : '');
+          listEl.appendChild(div);
+        });
+      }
+    }
   }
 
   /* 인스턴트 */
@@ -1016,12 +1138,13 @@
         images.push(url);
       }
     }
-    state.instants.push({dateStr: todayStr, title, content, images});
+    const dateStr = getSelectedDateStr();
+    state.instants.push({dateStr, title, content, images});
     document.getElementById('instantTitle').value = '';
     document.getElementById('instantContent').value = '';
     document.getElementById('instantImages').value = '';
     saveState();
-    alert('인스턴트 저장 완료 ⚡');
+    alert(`${dateStr} 인스턴트 저장 완료 ⚡`);
     renderInstantList();
     renderMainCalendar();
   }
@@ -1081,7 +1204,7 @@
     renderRoutineCalendar();
   }
 
-  /* 콘텐츠 LAB (리뷰/블로그/인스타) */
+  /* 콘텐츠 LAB */
 
   function saveReview() {
     const title = document.getElementById('reviewTitle').value.trim();
@@ -1339,6 +1462,22 @@
   renderExpenseSummary();
   renderInstantList();
 
+  const recordDateInput = document.getElementById('recordDate');
+  if (recordDateInput) {
+    recordDateInput.value = todayStr;
+    recordDateInput.addEventListener('change', () => {
+      const v = recordDateInput.value;
+      if (v) {
+        const d = new Date(v);
+        if (!isNaN(d)) {
+          routineYear = d.getFullYear();
+          routineMonth = d.getMonth();
+          renderRoutineChecklist();
+          renderRoutineCalendar();
+        }
+      }
+    });
+  }
 </script>
 
 </body>
